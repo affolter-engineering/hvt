@@ -1,6 +1,6 @@
 # hvt
 
-Too to do HTTP Verb Tampering. It probes HTTP methods against a target URL
+Tool to do HTTP Verb Tampering. It probes HTTP methods against a target URL
 to uncover misconfigurations, bypasses and unintended method exposure.
 
 If `hvt` doesn't suite your need, check those:

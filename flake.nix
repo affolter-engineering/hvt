@@ -13,7 +13,9 @@
       let
         overlays = [ (import rust-overlay) ];
         pkgs = import nixpkgs { inherit system overlays; };
-        rustToolchain = pkgs.rust-bin.stable.latest.default;
+        rustToolchain = pkgs.rust-bin.stable.latest.default.override {
+          extensions = [ "rustfmt" ];
+        };
       in {
         # nix develop - drop into dev shell
         devShells.default = pkgs.mkShell {

@@ -83,7 +83,7 @@ const SAFE_METHODS: &[&str] = &["GET", "HEAD", "OPTIONS"];
     after_help = "Examples:\n  hvt -u https://example.com\n  hvt -u https://example.com --all -t 20\n  hvt -u https://example.com -m GET,PURGE,FUZZ --hide 405\n  hvt -u https://api.example.com -H 'Authorization: Bearer tok' -j out.json"
 )]
 struct Args {
-    /// Target URL (must include scheme, e.g., https://example.com/path)
+    /// Target URL or domain; https:// is prepended automatically if no scheme is given
     #[arg(short, long)]
     url: String,
 
@@ -374,13 +374,32 @@ fn print_summary(results: &[MethodResult], target: &str) {
     println!();
 }
 
+/// Normalize a URL by prepending https:// if no scheme is present
+fn normalize_url(url: &str) -> String {
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        format!("https://{url}")
+    } else {
+        url.to_string()
+    }
+}
+
 /// Entry point of the application
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let args = Args::parse();
+    let mut args = Args::parse();
+    let raw_url = args.url.clone();
+    args.url = normalize_url(&args.url);
 
     if !args.quiet {
         println!("{}", BANNER.cyan().bold());
+    }
+
+    if args.url != raw_url && (args.url.ends_with(":80") || args.url.contains(":80/")) {
+        eprintln!(
+            "{} port 80 with https://, did you mean http://{}?\n",
+            "warn:".yellow(),
+            raw_url
+        );
     }
 
     // Resolve method list
@@ -670,6 +689,17 @@ mod tests {
         assert_eq!(r.status, 200);
         assert_eq!(r.size, 1024);
         assert_eq!(r.allow_header.as_deref(), Some("GET, POST"));
+    }
+
+    #[test]
+    fn test_normalize_url() {
+        assert_eq!(normalize_url("example.com"), "https://example.com");
+        assert_eq!(
+            normalize_url("example.com/path"),
+            "https://example.com/path"
+        );
+        assert_eq!(normalize_url("https://example.com"), "https://example.com");
+        assert_eq!(normalize_url("http://example.com"), "http://example.com");
     }
 
     #[test]

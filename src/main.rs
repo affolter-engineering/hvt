@@ -694,7 +694,10 @@ mod tests {
     #[test]
     fn test_normalize_url() {
         assert_eq!(normalize_url("example.com"), "https://example.com");
-        assert_eq!(normalize_url("example.com/path"), "https://example.com/path");
+        assert_eq!(
+            normalize_url("example.com/path"),
+            "https://example.com/path"
+        );
         assert_eq!(normalize_url("https://example.com"), "https://example.com");
         assert_eq!(normalize_url("http://example.com"), "http://example.com");
     }

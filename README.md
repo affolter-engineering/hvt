@@ -3,7 +3,7 @@
 Tool to do HTTP Verb Tampering. It probes HTTP methods against a target URL
 to uncover misconfigurations, bypasses and unintended method exposure.
 
-If `hvt` doesn't suite your need, check those:
+If `hvt` doesn't suit your need, check those:
 
 - Burp
 - [TamperMAP](https://github.com/undefinedCody/TamperMAP)

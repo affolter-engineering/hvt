@@ -387,10 +387,19 @@ fn normalize_url(url: &str) -> String {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let mut args = Args::parse();
+    let raw_url = args.url.clone();
     args.url = normalize_url(&args.url);
 
     if !args.quiet {
         println!("{}", BANNER.cyan().bold());
+    }
+
+    if args.url != raw_url && (args.url.ends_with(":80") || args.url.contains(":80/")) {
+        eprintln!(
+            "{} port 80 with https://, did you mean http://{}?\n",
+            "warn:".yellow(),
+            raw_url
+        );
     }
 
     // Resolve method list

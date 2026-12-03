@@ -80,7 +80,7 @@ const SAFE_METHODS: &[&str] = &["GET", "HEAD", "OPTIONS"];
     name = "hvt",
     about = "HTTP Verb Tampering - probe HTTP verbs/methods to find bypass & misconfiguration",
     version,
-    after_help = "EXAMPLES:\n  hvt -u https://example.com\n  hvt -u https://example.com --all -t 20\n  hvt -u https://example.com -m GET,PURGE,FUZZ --hide 405\n  hvt -u https://api.example.com -H 'Authorization: Bearer tok' -j out.json"
+    after_help = "Examples:\n  hvt -u https://example.com\n  hvt -u https://example.com --all -t 20\n  hvt -u https://example.com -m GET,PURGE,FUZZ --hide 405\n  hvt -u https://api.example.com -H 'Authorization: Bearer tok' -j out.json"
 )]
 struct Args {
     /// Target URL (must include scheme, e.g., https://example.com/path)

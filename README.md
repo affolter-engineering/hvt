@@ -76,13 +76,15 @@ executes `cargo test` in a sandboxed build environment.
 
 ```sh
 hvt -u <URL> [OPTIONS]
+hvt -f <FILE> [OPTIONS]
 ```
 
 ### Options
 
 | Flag | Default | Description |
 | ---- | ------- | ----------- |
-| `-u, --url` | *(required)* | Target URL including scheme |
+| `-u, --url` | *(required\*)* | Target URL including scheme |
+| `-f, --url-file` | *(required\*)* | File with one target URL per line (`#` for comments) |
 | `-t, --threads` | `5` | Concurrent request threads |
 | `--all` | - | Test all 53 known methods (WebDAV, DeltaV, etc.) |
 | `--safe` | - | Test only safe methods: GET, HEAD, OPTIONS |
@@ -142,6 +144,26 @@ Wordlist mode, show only 2xx and 3xx:
 ```sh
 hvt -u https://example.com -w methods.txt -s 200,201,301,302
 ```
+
+Scan multiple targets from a file:
+
+```sh
+hvt -f targets.txt --all -j results.json
+```
+
+`targets.txt` format. One URL per line, `#` to comment:
+
+```text
+# production
+https://example.com/admin
+https://api.example.com/v1/users
+
+# staging
+https://staging.example.com
+```
+
+When scanning multiple targets the JSON output is an array; for a single
+target it keeps the same flat object format as before.
 
 Quiet mode for piping:
 

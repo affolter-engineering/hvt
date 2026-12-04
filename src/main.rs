@@ -80,12 +80,21 @@ const SAFE_METHODS: &[&str] = &["GET", "HEAD", "OPTIONS"];
     name = "hvt",
     about = "HTTP Verb Tampering - probe HTTP verbs/methods to find bypass & misconfiguration",
     version,
-    after_help = "Examples:\n  hvt -u https://example.com\n  hvt -u https://example.com --all -t 20\n  hvt -u https://example.com -m GET,PURGE,FUZZ --hide 405\n  hvt -u https://api.example.com -H 'Authorization: Bearer tok' -j out.json"
+    after_help = "Examples:\n  hvt -u https://example.com\n  hvt -u https://example.com --all -t 20\n  hvt -u https://example.com -m GET,PURGE,FUZZ --hide 405\n  hvt -u https://api.example.com -H 'Authorization: Bearer tok' -j out.json\n  hvt -f targets.txt\n  hvt -f targets.txt --all -j out.json"
 )]
 struct Args {
     /// Target URL or domain; https:// is prepended automatically if no scheme is given
-    #[arg(short, long)]
-    url: String,
+    #[arg(
+        short,
+        long,
+        required_unless_present = "url_file",
+        conflicts_with = "url_file"
+    )]
+    url: Option<String>,
+
+    /// File containing one target URL per line (# for comments)
+    #[arg(short = 'f', long = "url-file", conflicts_with = "url")]
+    url_file: Option<String>,
 
     /// Concurrent threads
     #[arg(short, long, default_value = "5")]
@@ -214,7 +223,7 @@ async fn probe(client: Arc<Client>, url: String, method: String) -> MethodResult
 /// Banner
 const BANNER: &str = concat!(
     "\n",
-    "  HTTP Verb Tampering (hvt)",
+    "  HTTP Verb Tampering (hvt) ",
     env!("CARGO_PKG_VERSION"),
     " - (c) https://affolter-engineering.ch",
     "\n",
@@ -386,23 +395,31 @@ fn normalize_url(url: &str) -> String {
 /// Entry point of the application
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    let mut args = Args::parse();
-    let raw_url = args.url.clone();
-    args.url = normalize_url(&args.url);
+    let args = Args::parse();
 
     if !args.quiet {
         println!("{}", BANNER.cyan().bold());
     }
 
-    if args.url != raw_url && (args.url.ends_with(":80") || args.url.contains(":80/")) {
-        eprintln!(
-            "{} port 80 with https://, did you mean http://{}?\n",
-            "warn:".yellow(),
-            raw_url
-        );
+    // Build target list
+    let raw_targets: Vec<String> = if let Some(ref path) = args.url_file {
+        fs::read_to_string(path)?
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .map(|l| l.to_string())
+            .collect()
+    } else {
+        vec![args.url.as_deref().unwrap().to_string()]
+    };
+
+    if raw_targets.is_empty() {
+        anyhow::bail!("No targets to scan.");
     }
 
-    // Resolve method list
+    let targets: Vec<String> = raw_targets.iter().map(|u| normalize_url(u)).collect();
+
+    // Resolve method list (shared across all targets)
     let methods: Vec<String> = if let Some(ref path) = args.wordlist {
         fs::read_to_string(path)?
             .lines()
@@ -424,20 +441,19 @@ async fn main() -> anyhow::Result<()> {
         anyhow::bail!("No methods to test.");
     }
 
-    if !args.quiet {
-        let mode = if args.all {
-            "all".to_string()
-        } else if args.safe {
-            "safe".to_string()
-        } else if args.wordlist.is_some() {
-            format!("wordlist ({})", args.wordlist.as_deref().unwrap_or(""))
-        } else if args.methods.is_some() {
-            "custom".to_string()
-        } else {
-            "common".to_string()
-        };
+    let mode = if args.all {
+        "all".to_string()
+    } else if args.safe {
+        "safe".to_string()
+    } else if args.wordlist.is_some() {
+        format!("wordlist ({})", args.wordlist.as_deref().unwrap_or(""))
+    } else if args.methods.is_some() {
+        "custom".to_string()
+    } else {
+        "common".to_string()
+    };
 
-        println!("  Target   : {}", args.url.cyan());
+    if !args.quiet {
         println!(
             "  Methods  : {} ({})",
             methods.len().to_string().bold(),
@@ -463,7 +479,7 @@ async fn main() -> anyhow::Result<()> {
         println!();
     }
 
-    // Build request headers
+    // Build request headers (shared)
     let mut header_map = HeaderMap::new();
     header_map.insert(
         USER_AGENT,
@@ -485,7 +501,7 @@ async fn main() -> anyhow::Result<()> {
         }
     }
 
-    // Build HTTP client
+    // Build HTTP client (shared)
     let mut builder = Client::builder()
         .timeout(Duration::from_secs(args.timeout))
         .danger_accept_invalid_certs(args.insecure)
@@ -502,92 +518,120 @@ async fn main() -> anyhow::Result<()> {
     let client = Arc::new(builder.build()?);
     let semaphore = Arc::new(Semaphore::new(args.threads));
 
-    // Dispatch probes
-    let mut handles = Vec::with_capacity(methods.len());
-    for method in &methods {
-        let client = Arc::clone(&client);
-        let sem = Arc::clone(&semaphore);
-        let url = args.url.clone();
-        let method = method.clone();
-
-        handles.push(tokio::spawn(async move {
-            let _permit = sem.acquire_owned().await.unwrap();
-            probe(client, url, method).await
-        }));
-    }
-
-    let mut results: Vec<MethodResult> = Vec::with_capacity(handles.len());
-    for handle in handles {
-        match handle.await {
-            Ok(r) => results.push(r),
-            Err(e) => eprintln!("{} task panicked: {e}", "error:".red()),
-        }
-    }
-
-    // Preserve original method order (as given by the wordlist/arg), stable sort
     let method_order: std::collections::HashMap<&str, usize> = methods
         .iter()
         .enumerate()
         .map(|(i, m)| (m.as_str(), i))
         .collect();
-    results.sort_by_key(|r| {
-        method_order
-            .get(r.method.as_str())
-            .copied()
-            .unwrap_or(usize::MAX)
-    });
 
-    // Apply status-code filters
-    let filtered: Vec<MethodResult> = results
-        .into_iter()
-        .filter(|r| {
-            if let Some(ref show) = args.show {
-                return show.contains(&r.status);
-            }
-            if let Some(ref hide) = args.hide {
-                return !hide.contains(&r.status);
-            }
-            true
-        })
-        .collect();
+    let mut output_text = String::new();
+    let mut json_records: Vec<serde_json::Value> = Vec::new();
 
-    if !args.quiet {
-        print_table(&filtered);
-        print_summary(&filtered, &args.url);
-    }
+    for (raw_target, target) in raw_targets.iter().zip(targets.iter()) {
+        if target != raw_target && (target.ends_with(":80") || target.contains(":80/")) {
+            eprintln!(
+                "{} port 80 with https://, did you mean http://{}?\n",
+                "warn:".yellow(),
+                raw_target
+            );
+        }
 
-    // Persist results
-    if let Some(ref path) = args.output {
-        let mut text = format!("hvt - {}\n{}\n\n", args.url, "=".repeat(60));
-        for r in &filtered {
-            if let Some(ref e) = r.error {
-                text.push_str(&format!("{:<20} ERROR  {e}\n", r.method));
-            } else {
-                text.push_str(&format!(
-                    "{:<20} {:>5}   {:>10} B   {:>6}ms{}\n",
-                    r.method,
-                    r.status,
-                    r.size,
-                    r.time_ms,
-                    r.allow_header
-                        .as_ref()
-                        .map(|a| format!("   Allow: {a}"))
-                        .unwrap_or_default()
-                ));
+        if !args.quiet {
+            println!("  Target   : {}", target.cyan());
+            println!();
+        }
+
+        // Dispatch probes
+        let mut handles = Vec::with_capacity(methods.len());
+        for method in &methods {
+            let client = Arc::clone(&client);
+            let sem = Arc::clone(&semaphore);
+            let url = target.clone();
+            let method = method.clone();
+
+            handles.push(tokio::spawn(async move {
+                let _permit = sem.acquire_owned().await.unwrap();
+                probe(client, url, method).await
+            }));
+        }
+
+        let mut results: Vec<MethodResult> = Vec::with_capacity(handles.len());
+        for handle in handles {
+            match handle.await {
+                Ok(r) => results.push(r),
+                Err(e) => eprintln!("{} task panicked: {e}", "error:".red()),
             }
         }
-        fs::write(path, &text)?;
+
+        results.sort_by_key(|r| {
+            method_order
+                .get(r.method.as_str())
+                .copied()
+                .unwrap_or(usize::MAX)
+        });
+
+        let filtered: Vec<MethodResult> = results
+            .into_iter()
+            .filter(|r| {
+                if let Some(ref show) = args.show {
+                    return show.contains(&r.status);
+                }
+                if let Some(ref hide) = args.hide {
+                    return !hide.contains(&r.status);
+                }
+                true
+            })
+            .collect();
+
+        if !args.quiet {
+            print_table(&filtered);
+            print_summary(&filtered, target);
+        }
+
+        if args.output.is_some() {
+            output_text.push_str(&format!("hvt - {}\n{}\n\n", target, "=".repeat(60)));
+            for r in &filtered {
+                if let Some(ref e) = r.error {
+                    output_text.push_str(&format!("{:<20} ERROR  {e}\n", r.method));
+                } else {
+                    output_text.push_str(&format!(
+                        "{:<20} {:>5}   {:>10} B   {:>6}ms{}\n",
+                        r.method,
+                        r.status,
+                        r.size,
+                        r.time_ms,
+                        r.allow_header
+                            .as_ref()
+                            .map(|a| format!("   Allow: {a}"))
+                            .unwrap_or_default()
+                    ));
+                }
+            }
+            output_text.push('\n');
+        }
+
+        if args.json.is_some() {
+            json_records.push(serde_json::json!({
+                "target": target,
+                "method_set": if args.all { "all" } else if args.safe { "safe" } else { "custom" },
+                "results": filtered,
+            }));
+        }
+    }
+
+    if let Some(ref path) = args.output {
+        fs::write(path, &output_text)?;
         if !args.quiet {
             println!("  {} Saved to {path}", "✓".green());
         }
     }
 
     if let Some(ref path) = args.json {
-        let payload = serde_json::json!({
-            "target": args.url,
-            "method_set": if args.all { "all" } else if args.safe { "safe" } else { "custom" },
-            "results": filtered,
-        });
+        let payload = if json_records.len() == 1 {
+            json_records.remove(0)
+        } else {
+            serde_json::Value::Array(json_records)
+        };
         fs::write(path, serde_json::to_string_pretty(&payload)?)?;
         if !args.quiet {
             println!("  {} JSON saved to {path}", "✓".green());

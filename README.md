@@ -8,7 +8,6 @@ If `hvt` doesn't suit your need, check those:
 - Burp
 - [TamperMAP](https://github.com/undefinedCody/TamperMAP)
 - [httpmethods](https://github.com/ShutdownRepo/httpmethods)
-- Burp
 
 ## What it does
 

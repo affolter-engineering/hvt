@@ -132,7 +132,7 @@ struct Args {
     #[arg(short, long)]
     cookie: Option<String>,
 
-    /// HTTP proxy URL (e.g. http://127.0.0.1:8080 or socks5://127.0.0.1:1080)
+    /// HTTP proxy URL (e.g., http://127.0.0.1:8080 or socks5://127.0.0.1:1080)
     #[arg(long)]
     proxy: Option<String>,
 
@@ -584,8 +584,16 @@ async fn main() -> anyhow::Result<()> {
             .collect();
 
         if !args.quiet {
-            print_table(&filtered);
-            print_summary(&filtered, target);
+            if filtered.iter().all(|r| r.error.is_some()) {
+                let msg = filtered
+                    .first()
+                    .and_then(|r| r.error.as_deref())
+                    .unwrap_or("unknown error");
+                println!("  {} Target unreachable: {}\n", "error:".red(), msg.red());
+            } else {
+                print_table(&filtered);
+                print_summary(&filtered, target);
+            }
         }
 
         if args.output.is_some() {

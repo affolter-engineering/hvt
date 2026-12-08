@@ -132,7 +132,7 @@ struct Args {
     #[arg(short, long)]
     cookie: Option<String>,
 
-    /// HTTP proxy URL (e.g. http://127.0.0.1:8080 or socks5://127.0.0.1:1080)
+    /// HTTP proxy URL (e.g., http://127.0.0.1:8080 or socks5://127.0.0.1:1080)
     #[arg(long)]
     proxy: Option<String>,
 
